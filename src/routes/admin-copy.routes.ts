@@ -15,6 +15,7 @@ import { z } from 'zod'
 import { requireLocalAuth, requireAdmin } from '@middleware/auth-local.middleware.js'
 import { CopyService } from '@services/copy.service.js'
 import { CopyEngine } from '@services/copy-engine.service.js'
+import { clearPanelCache } from '@services/copy-panel.service.js'
 
 const router: Router = Router()
 router.use(requireLocalAuth, requireAdmin)
@@ -83,6 +84,24 @@ router.delete('/masters/:id', async (req: Request, res: Response, next: NextFunc
   try {
     await CopyService.deleteMaster(req.params.id)
     await CopyEngine.sync()
+    res.json({ success: true })
+  } catch (err) {
+    next(err)
+  }
+})
+
+router.get('/demo-accounts', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, accounts: await CopyService.listDemoAccounts() })
+  } catch (err) {
+    next(err)
+  }
+})
+
+router.delete('/demo-accounts/:userId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await CopyService.removeDemoAccount(req.params.userId)
+    clearPanelCache(req.params.userId)
     res.json({ success: true })
   } catch (err) {
     next(err)

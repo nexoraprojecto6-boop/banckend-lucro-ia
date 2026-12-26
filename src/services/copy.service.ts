@@ -543,6 +543,30 @@ export class CopyService {
     return out
   }
 
+  /** Utilizadores (não mestres) com PAT de conta demo, para o admin remover. */
+  static async listDemoAccounts(): Promise<Array<{ userId: string; email: string; fullName: string; accountId: string }>> {
+    const [userIds, masters] = await Promise.all([setMembers(K.pats), this.listMasters()])
+    const masterIds = new Set(masters.map((m) => m.userId))
+    const out: Array<{ userId: string; email: string; fullName: string; accountId: string }> = []
+    for (const userId of userIds) {
+      if (masterIds.has(userId)) continue
+      const pat = await this.getPatInfo(userId)
+      if (!pat || pat.accountType !== 'demo') continue
+      const user = await UserService.findById(userId)
+      out.push({ userId, email: user?.email ?? '', fullName: user?.fullName ?? '', accountId: pat.accountId })
+    }
+    return out
+  }
+
+  /** Apaga o PAT só se for mesmo demo e não for mestre. */
+  static async removeDemoAccount(userId: string): Promise<void> {
+    const pat = await this.getPatInfo(userId)
+    if (!pat || pat.accountType !== 'demo' || (await this.findMasterByUser(userId))) {
+      throw new ConflictError('Este utilizador não tem uma conta demo removível.')
+    }
+    await this.deletePat(userId)
+  }
+
   /** Admin promove um utilizador a mestre. O backend valida tudo aqui. */
   static async createMaster(input: {
     userId: string
