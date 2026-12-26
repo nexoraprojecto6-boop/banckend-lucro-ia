@@ -1,0 +1,149 @@
+diff --git a/src/routes/auth.routes.ts b/src/routes/auth.routes.ts
+index 195c067..1f30f11 100644
+--- a/src/routes/auth.routes.ts
++++ b/src/routes/auth.routes.ts
+@@ -22,7 +22,7 @@ import { authLimiter } from '@middleware/security.js'
+ import { signLocalToken, requireLocalAuth } from '@middleware/auth-local.middleware.js'
+ import { config } from '@config/index.js'
+ import logger from '@utils/logger.js'
+-import { RegisterSchema, LocalLoginSchema } from '../types/schemas.js'
++import { RegisterSchema, LocalLoginSchema, UserModeSchema } from '../types/schemas.js'
+ 
+ const router: Router = Router()
+ const FRONTEND_URL   = config.frontend.url
+@@ -177,7 +177,8 @@ router.post('/login-local', authLimiter, async (req: Request, res: Response, nex
+     const { email, password } = LocalLoginSchema.parse(req.body)
+     const { user, created } = await UserService.enter(email, password)
+     const token = signLocalToken({ sub: user.id, email: user.email, role: user.role })
+-    res.status(created ? 201 : 200).json({ success: true, created, token, user })
++    const mode = await UserService.getMode(user.id)
++    res.status(created ? 201 : 200).json({ success: true, created, token, user: { ...user, mode } })
+   } catch (error) {
+     if (error instanceof WeakPasswordError) {
+       return res.status(400).json({ success: false, error: { message: error.message } })
+@@ -192,7 +193,21 @@ router.get('/me', requireLocalAuth, async (req: Request, res: Response, next: Ne
+     const user = await UserService.findById(req.localUser!.sub)
+     if (!user) return res.status(404).json({ error: 'Utilizador não encontrado' })
+     const { passwordHash, ...publicUser } = user
+-    res.json({ success: true, user: publicUser })
++    const mode = await UserService.getMode(user.id)
++    res.json({ success: true, user: { ...publicUser, mode } })
++  } catch (error) {
++    next(error)
++  }
++})
++
++// ── PUT /api/auth/mode ────────────────────────────────────────
++// Guarda a área escolhida depois do login: 'copy_trader' | 'trade_bot'.
++// { mode: null } limpa a escolha (o frontend volta ao ecrã de escolha).
++router.put('/mode', requireLocalAuth, async (req: Request, res: Response, next: NextFunction) => {
++  try {
++    const { mode } = UserModeSchema.parse(req.body)
++    const saved = await UserService.setMode(req.localUser!.sub, mode)
++    res.json({ success: true, mode: saved })
+   } catch (error) {
+     next(error)
+   }
+diff --git a/src/services/user.service.ts b/src/services/user.service.ts
+index 7f78457..d779ef9 100644
+--- a/src/services/user.service.ts
++++ b/src/services/user.service.ts
+@@ -58,6 +58,9 @@ export interface LocalUser {
+ 
+ export type PublicUser = Omit<LocalUser, 'passwordHash'>
+ 
++/** Área escolhida após o login. null = ainda não escolheu. */
++export type UserMode = 'copy_trader' | 'trade_bot'
++
+ function toPublic(user: LocalUser): PublicUser {
+   const { passwordHash, ...rest } = user
+   return rest
+@@ -66,6 +69,9 @@ function toPublic(user: LocalUser): PublicUser {
+ const userKey = (id: string) => `user:${id}`
+ const emailKey = (email: string) => `user:email:${email.toLowerCase().trim()}`
+ const INDEX_KEY = 'users:index'
++// Chave própria (não dentro do JSON do utilizador): o touchActivity()
++// regrava o JSON inteiro e podia apagar uma escolha feita ao mesmo tempo.
++const modeKey = (id: string) => `user:mode:${id}`
+ 
+ function isAdminEmail(email: string): boolean {
+   return config.admin.emails.includes(email.toLowerCase().trim())
+@@ -75,6 +81,7 @@ function isAdminEmail(email: string): boolean {
+ const memUsers = new Map<string, LocalUser>()
+ const memEmailIndex = new Map<string, string>()
+ const memIndex = new Set<string>()
++const memModes = new Map<string, UserMode>()
+ 
+ // Controlo de frequência das gravações de atividade
+ const lastActivityWrite = new Map<string, number>()
+@@ -287,6 +294,38 @@ export class UserService {
+     return toPublic(user)
+   }
+ 
++  // ─── Área escolhida (Copy Trader | Trade Bot) ───────────────
++  static async getMode(id: string): Promise<UserMode | null> {
++    if (isRedisConnected()) {
++      try {
++        const v = await getRedisClient().get(modeKey(id))
++        return v === 'copy_trader' || v === 'trade_bot' ? v : null
++      } catch (err) {
++        logger.warn('[UserService] Falha ao ler área no Redis, a usar memória', { err })
++      }
++    }
++    return memModes.get(id) ?? null
++  }
++
++  static async setMode(id: string, mode: UserMode | null): Promise<UserMode | null> {
++    if (!(await this.findById(id))) throw new AuthenticationError('Utilizador não encontrado')
++    if (isRedisConnected()) {
++      try {
++        const client = getRedisClient()
++        if (mode) await client.set(modeKey(id), mode)
++        else await client.del(modeKey(id))
++        logger.info('[UserService] Área escolhida', { id, mode })
++        return mode
++      } catch (err) {
++        logger.warn('[UserService] Falha ao gravar área no Redis, a usar memória', { err })
++      }
++    }
++    if (mode) memModes.set(id, mode)
++    else memModes.delete(id)
++    logger.info('[UserService] Área escolhida', { id, mode })
++    return mode
++  }
++
+   // ─── Apagar utilizador (dev/testes) ─────────────────────────
+   static async deleteByEmail(email: string): Promise<boolean> {
+     const user = await this.findByEmail(email)
+@@ -298,6 +337,7 @@ export class UserService {
+           .multi()
+           .del(userKey(user.id))
+           .del(emailKey(user.email))
++          .del(modeKey(user.id))
+           .sRem(INDEX_KEY, user.id)
+           .exec()
+       } catch (err) {
+@@ -308,6 +348,7 @@ export class UserService {
+     memUsers.delete(user.id)
+     memEmailIndex.delete(user.email)
+     memIndex.delete(user.id)
++    memModes.delete(user.id)
+     lastActivityWrite.delete(user.id)
+ 
+     logger.info('[UserService] Utilizador apagado', { id: user.id })
+diff --git a/src/types/schemas.ts b/src/types/schemas.ts
+index 65b308b..757c11e 100644
+--- a/src/types/schemas.ts
++++ b/src/types/schemas.ts
+@@ -32,6 +32,11 @@ export const LocalLoginSchema = z.object({
+   password: z.string().min(1, 'Senha é obrigatória'),
+ });
+ 
++// Área escolhida após o login (null = voltar ao ecrã de escolha)
++export const UserModeSchema = z.object({
++  mode: z.enum(['copy_trader', 'trade_bot']).nullable(),
++});
++
+ // Trading Schemas
+ export const ProposalRequestSchema = z.object({
+   contractType: z.enum([

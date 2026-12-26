@@ -43,38 +43,4 @@ router.patch('/:id/status', requireLocalAuth, requireAdmin, async (req: Request,
   }
 })
 
-// ============================================================
-// ROTA TEMPORÁRIA DE DESENVOLVIMENTO — REMOVER DEPOIS DE USAR
-//
-// DELETE /api/admin/users/dev-delete-by-email
-// Body: { "email": "kelvinteste44@gmail.com" }
-// Header: x-dev-secret: <valor de DEV_DELETE_SECRET>
-//
-// Não usa requireLocalAuth/requireAdmin de propósito — serve para
-// desbloquear testes de registo enquanto ainda não há nenhum admin
-// verificado (o login exige emailVerified=true, e o primeiro admin
-// também precisa de login para usar as rotas normais acima).
-//
-// Definir DEV_DELETE_SECRET nas env vars do Render antes de usar,
-// e remover este bloco assim que terminares os testes.
-// ============================================================
-router.delete('/dev-delete-by-email', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const secret = req.header('x-dev-secret')
-    if (!process.env.DEV_DELETE_SECRET || secret !== process.env.DEV_DELETE_SECRET) {
-      return res.status(403).json({ error: 'Não autorizado' })
-    }
-
-    const { email } = req.body as { email?: string }
-    if (!email) {
-      return res.status(400).json({ error: 'email é obrigatório no body' })
-    }
-
-    const deleted = await UserService.deleteByEmail(email)
-    res.json({ success: true, deleted })
-  } catch (error) {
-    next(error)
-  }
-})
-
 export default router

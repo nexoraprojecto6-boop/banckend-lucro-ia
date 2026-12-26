@@ -32,6 +32,11 @@ export const LocalLoginSchema = z.object({
   password: z.string().min(1, 'Senha é obrigatória'),
 });
 
+// Área escolhida após o login (null = voltar ao ecrã de escolha)
+export const UserModeSchema = z.object({
+  mode: z.enum(['copy_trader', 'trade_bot', 'binary_options']).nullable(),
+});
+
 // Trading Schemas
 export const ProposalRequestSchema = z.object({
   contractType: z.enum([

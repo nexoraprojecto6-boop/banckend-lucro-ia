@@ -64,6 +64,16 @@ function monthRange(year: number, month: number): { from: string; to: string } {
   return { from: fmt(from), to: fmt(to) };
 }
 
+// App cujas comissões são mostradas (Nexora IA)
+const NEXORA_APP_ID = (process.env.DERIV_APP_ID ?? '').trim();
+
+// Divisão da comissão — a soma tem de ser 100
+const COMMISSION_SHARES = [
+  { name: 'Kenvin Developer', pct: 35 },
+  { name: 'Edson Pacheco', pct: 25 },
+  { name: 'Partner', pct: 40 },
+];
+
 /**
  * GET /api/admin/markup-statistics
  *
@@ -75,10 +85,6 @@ function monthRange(year: number, month: number): { from: string; to: string } {
  * DERIV_MARKUP_TOKEN (token do dono da app, scope "Informações
  * sobre o aplicativo" / application_read) — nunca o token de sessão
  * de um utilizador comum.
- *
- * A Deriv devolve os totais de TODAS as apps do dono do token, mais
- * um `breakdown` por app_id. Aqui filtramos o breakdown pela app desta
- * plataforma (DERIV_APP_ID) para os valores serem só os da plataforma.
  *
  * A comissão total é dividida 50/50 entre "Kelvin" e "Plataforma"
  * (commission_split na resposta) — percentagem fixa, ajustável aqui
@@ -122,65 +128,46 @@ router.get('/markup-statistics', requireLocalAuth, requireAdmin, async (req: Req
     return;
   }
 
+  if (!NEXORA_APP_ID) {
+    res.status(500).json({ error: 'DERIV_APP_ID_MISSING', message: 'Falta DERIV_APP_ID no servidor.' });
+    return;
+  }
+
   try {
     const deriv = new DerivAPIService(config.deriv.markupToken);
     const result = await deriv.getMarkupStatistics(dateFrom, dateTo);
-    const all = result.data;
+    // Só a app Nexora IA: comissões de outras apps do mesmo token nunca saem do servidor.
+    const appRows = (result.data.breakdown ?? []).filter((r) => String(r.app_id) === NEXORA_APP_ID);
+    const sum = (key: 'app_markup_usd' | 'volume_usd' | 'payout_usd' | 'contract_count') =>
+      appRows.reduce((acc, r) => acc + (Number(r[key]) || 0), 0);
+    const totalMarkup = sum('app_markup_usd');
 
-    // ── Só a app desta plataforma (DERIV_APP_ID) ──────────────
-    // Se a Deriv não devolver breakdown, não dá para filtrar: mantém-se
-    // os totais recebidos.
-    const hasBreakdown = Array.isArray(all.breakdown);
-    const mine = hasBreakdown
-      ? all.breakdown.find((b) => String(b.app_id) === String(config.deriv.appId))
-      : undefined;
-
-    if (hasBreakdown && !mine) {
-      logger.warn('[Admin] App da plataforma não encontrada no breakdown da Deriv', {
-        expectedAppId: config.deriv.appId,
-        appIdsNoRelatorio: all.breakdown.map((b) => b.app_id),
-      });
-    }
-
-    const totals = hasBreakdown
-      ? {
-          total_app_markup_usd: mine?.app_markup_usd ?? 0,
-          total_volume_usd:     mine?.volume_usd ?? 0,
-          total_payout_usd:     mine?.payout_usd ?? 0,
-          total_contract_count: mine?.contract_count ?? 0,
-          total_client_count:   mine?.client_count ?? 0,
-        }
-      : {
-          total_app_markup_usd: all.total_app_markup_usd ?? 0,
-          total_volume_usd:     all.total_volume_usd ?? 0,
-          total_payout_usd:     all.total_payout_usd ?? 0,
-          total_contract_count: all.total_contract_count ?? 0,
-          total_client_count:   all.total_client_count ?? 0,
-        };
-
-    const totalMarkup = totals.total_app_markup_usd;
-
-    // Divisão fixa 50/50 — ajustar aqui se o acordo de parceria mudar.
-    const KELVIN_PCT = 50;
-    const PLATFORM_PCT = 50;
-    const commissionSplit = {
-      kelvin: Number((totalMarkup * (KELVIN_PCT / 100)).toFixed(2)),
-      platform: Number((totalMarkup * (PLATFORM_PCT / 100)).toFixed(2)),
-      kelvin_pct: KELVIN_PCT,
-      platform_pct: PLATFORM_PCT,
-    };
+    // Divisão em cêntimos; o último recebe o resto para a soma bater certo.
+    const totalCents = Math.round(totalMarkup * 100);
+    let usedCents = 0;
+    const commissionSplit = COMMISSION_SHARES.map((s, i) => {
+      const cents = i === COMMISSION_SHARES.length - 1
+        ? totalCents - usedCents
+        : Math.floor(totalCents * s.pct / 100);
+      usedCents += cents;
+      return { ...s, amount: cents / 100 };
+    });
 
     logger.info('[Admin] Markup statistics consultadas', {
       admin: req.localUser?.email,
       dateFrom,
       dateTo,
-      appId: config.deriv.appId,
       totalMarkup,
     });
 
     res.json({
-      ...totals,
-      app_found: hasBreakdown ? Boolean(mine) : true,
+      breakdown: appRows,
+      total_app_markup_usd: totalMarkup,
+      total_volume_usd: sum('volume_usd'),
+      total_payout_usd: sum('payout_usd'),
+      total_contract_count: sum('contract_count'),
+      // Clientes podem repetir-se entre linhas: usa o maior valor
+      total_client_count: appRows.reduce((max, r) => Math.max(max, Number(r.client_count) || 0), 0),
       date_from: dateFrom,
       date_to: dateTo,
       commission_split: commissionSplit,

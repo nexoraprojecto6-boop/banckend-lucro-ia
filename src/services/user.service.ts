@@ -58,6 +58,10 @@ export interface LocalUser {
 
 export type PublicUser = Omit<LocalUser, 'passwordHash'>
 
+/** Área escolhida após o login. null = ainda não escolheu. */
+export type UserMode = 'copy_trader' | 'trade_bot' | 'binary_options'
+const USER_MODES: readonly string[] = ['copy_trader', 'trade_bot', 'binary_options']
+
 function toPublic(user: LocalUser): PublicUser {
   const { passwordHash, ...rest } = user
   return rest
@@ -66,6 +70,9 @@ function toPublic(user: LocalUser): PublicUser {
 const userKey = (id: string) => `user:${id}`
 const emailKey = (email: string) => `user:email:${email.toLowerCase().trim()}`
 const INDEX_KEY = 'users:index'
+// Chave própria (não dentro do JSON do utilizador): o touchActivity()
+// regrava o JSON inteiro e podia apagar uma escolha feita ao mesmo tempo.
+const modeKey = (id: string) => `user:mode:${id}`
 
 function isAdminEmail(email: string): boolean {
   return config.admin.emails.includes(email.toLowerCase().trim())
@@ -75,6 +82,7 @@ function isAdminEmail(email: string): boolean {
 const memUsers = new Map<string, LocalUser>()
 const memEmailIndex = new Map<string, string>()
 const memIndex = new Set<string>()
+const memModes = new Map<string, UserMode>()
 
 // Controlo de frequência das gravações de atividade
 const lastActivityWrite = new Map<string, number>()
@@ -287,6 +295,38 @@ export class UserService {
     return toPublic(user)
   }
 
+  // ─── Área escolhida (Copy Trader | Trade Bot) ───────────────
+  static async getMode(id: string): Promise<UserMode | null> {
+    if (isRedisConnected()) {
+      try {
+        const v = await getRedisClient().get(modeKey(id))
+        return v && USER_MODES.includes(v) ? (v as UserMode) : null
+      } catch (err) {
+        logger.warn('[UserService] Falha ao ler área no Redis, a usar memória', { err })
+      }
+    }
+    return memModes.get(id) ?? null
+  }
+
+  static async setMode(id: string, mode: UserMode | null): Promise<UserMode | null> {
+    if (!(await this.findById(id))) throw new AuthenticationError('Utilizador não encontrado')
+    if (isRedisConnected()) {
+      try {
+        const client = getRedisClient()
+        if (mode) await client.set(modeKey(id), mode)
+        else await client.del(modeKey(id))
+        logger.info('[UserService] Área escolhida', { id, mode })
+        return mode
+      } catch (err) {
+        logger.warn('[UserService] Falha ao gravar área no Redis, a usar memória', { err })
+      }
+    }
+    if (mode) memModes.set(id, mode)
+    else memModes.delete(id)
+    logger.info('[UserService] Área escolhida', { id, mode })
+    return mode
+  }
+
   // ─── Apagar utilizador (dev/testes) ─────────────────────────
   static async deleteByEmail(email: string): Promise<boolean> {
     const user = await this.findByEmail(email)
@@ -298,6 +338,7 @@ export class UserService {
           .multi()
           .del(userKey(user.id))
           .del(emailKey(user.email))
+          .del(modeKey(user.id))
           .sRem(INDEX_KEY, user.id)
           .exec()
       } catch (err) {
@@ -308,6 +349,7 @@ export class UserService {
     memUsers.delete(user.id)
     memEmailIndex.delete(user.email)
     memIndex.delete(user.id)
+    memModes.delete(user.id)
     lastActivityWrite.delete(user.id)
 
     logger.info('[UserService] Utilizador apagado', { id: user.id })

@@ -22,7 +22,7 @@ import { authLimiter } from '@middleware/security.js'
 import { signLocalToken, requireLocalAuth } from '@middleware/auth-local.middleware.js'
 import { config } from '@config/index.js'
 import logger from '@utils/logger.js'
-import { RegisterSchema, LocalLoginSchema } from '../types/schemas.js'
+import { RegisterSchema, LocalLoginSchema, UserModeSchema } from '../types/schemas.js'
 
 const router: Router = Router()
 const FRONTEND_URL   = config.frontend.url
@@ -177,7 +177,8 @@ router.post('/login-local', authLimiter, async (req: Request, res: Response, nex
     const { email, password } = LocalLoginSchema.parse(req.body)
     const { user, created } = await UserService.enter(email, password)
     const token = signLocalToken({ sub: user.id, email: user.email, role: user.role })
-    res.status(created ? 201 : 200).json({ success: true, created, token, user })
+    const mode = await UserService.getMode(user.id)
+    res.status(created ? 201 : 200).json({ success: true, created, token, user: { ...user, mode } })
   } catch (error) {
     if (error instanceof WeakPasswordError) {
       return res.status(400).json({ success: false, error: { message: error.message } })
@@ -192,7 +193,21 @@ router.get('/me', requireLocalAuth, async (req: Request, res: Response, next: Ne
     const user = await UserService.findById(req.localUser!.sub)
     if (!user) return res.status(404).json({ error: 'Utilizador não encontrado' })
     const { passwordHash, ...publicUser } = user
-    res.json({ success: true, user: publicUser })
+    const mode = await UserService.getMode(user.id)
+    res.json({ success: true, user: { ...publicUser, mode } })
+  } catch (error) {
+    next(error)
+  }
+})
+
+// ── PUT /api/auth/mode ────────────────────────────────────────
+// Guarda a área escolhida depois do login: 'copy_trader' | 'trade_bot'.
+// { mode: null } limpa a escolha (o frontend volta ao ecrã de escolha).
+router.put('/mode', requireLocalAuth, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { mode } = UserModeSchema.parse(req.body)
+    const saved = await UserService.setMode(req.localUser!.sub, mode)
+    res.json({ success: true, mode: saved })
   } catch (error) {
     next(error)
   }
