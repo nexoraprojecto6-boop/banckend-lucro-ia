@@ -18,7 +18,7 @@ import logger from '@utils/logger.js';
 
 const CATALOG_BOTS: CreateCatalogBotDto[] = [
   {
-    name: 'GPT5.6',
+    name: 'fluxo de lucro',
     description: 'CALL de 5 ticks com D\'Alembert: +$1 após perda, −$1 após ganho, teto de $10. Para ao atingir $20 de perda ou $50 de lucro. Recomendado apenas em conta demo.',
     strategy: 'dalembert',
     tags: ['dalembert', 'risco-medio', 'demo'],
@@ -31,7 +31,7 @@ const CATALOG_BOTS: CreateCatalogBotDto[] = [
     },
   },
   {
-    name: 'PRIME GOLD',
+    name: 'vortice',
     description: 'CALL de 5 ticks com Martingale: duplica o stake após cada perda e reseta no ganho. Progressão máxima $1→$64. Risco elevado. Recomendado apenas em conta demo.',
     strategy: 'martingale',
     tags: ['martingale', 'risco-alto', 'demo'],
@@ -44,7 +44,7 @@ const CATALOG_BOTS: CreateCatalogBotDto[] = [
     },
   },
   {
-    name: 'ALPHA SNIPER',
+    name: 'impulso',
     description: 'DIGITOVER 2 (1 tick) no Volatility 100 (1s) com Martingale x2. Risco elevado. Recomendado apenas em conta demo.',
     strategy: 'martingale',
     tags: ['digitos', 'martingale', 'risco-alto', 'demo'],
@@ -57,7 +57,7 @@ const CATALOG_BOTS: CreateCatalogBotDto[] = [
     },
   },
   {
-    name: 'QUANTUM',
+    name: 'escudo',
     description: 'DIGITUNDER 7 (1 tick) no Volatility 100 Index com Martingale x2. Risco elevado. Recomendado apenas em conta demo.',
     strategy: 'martingale',
     tags: ['digitos', 'martingale', 'risco-alto', 'demo'],
@@ -70,7 +70,7 @@ const CATALOG_BOTS: CreateCatalogBotDto[] = [
     },
   },
   {
-    name: 'ETHEREUM',
+    name: 'Elite',
     description: 'DIGITOVER 1 (1 tick) com D\'Alembert: +$0.50 após perda, −$0.50 após ganho, teto de $10. Recomendado apenas em conta demo.',
     strategy: 'dalembert',
     tags: ['digitos', 'dalembert', 'demo'],
