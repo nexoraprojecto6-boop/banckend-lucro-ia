@@ -1356,12 +1356,13 @@ app.get('/health', (_req, res) => {
 });
 
 // Verificação de domínio Deriv (pública, ANTES do rate limiter)
+// Verificação de domínio Deriv (pública, ANTES do rate limiter)
 app.get('/', (_req, res) => {
   res.type('html').send(`<!DOCTYPE html>
 <html lang="pt">
 <head>
   <meta charset="utf-8">
-  <meta name="deriv-site-verification" content="852454070144d56e94ca6bbcdef0c7c58171e58d573588c914052ede2147ffed">
+  <meta name="deriv-site-verification" content="ac324ce9e98732747b3ecf9c763e422334162ab375e2eb4a9bf34cc4d70b0b86">
   <title>Nexora API</title>
 </head>
 <body>
